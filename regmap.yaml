@@ -57,6 +57,50 @@ regs:
     fields:
       - { name: val, width: 2, sw: rw, onwrite: woclr, hw: r, hwset: true, stickybit: true, reset: 0 }
 
+  - name: irq_set
+    offset: 0x24
+    desc: write bitmask to inject software interrupt
+    fields: [ { name: val, bits: "1:0", sw: w, hw: na, swmod: true, wrdata: true, reset: 0 } ]
+
+  - name: ptp_lo
+    offset: 0x28
+    desc: IEEE 1588 free-running counter low 32 bits
+    feature: ptp
+    fields: [ { name: val, width: 32, sw: r, hw: w, volatile: true } ]
+
+  - name: ptp_hi
+    offset: 0x2C
+    desc: IEEE 1588 free-running counter high 32 bits
+    feature: ptp
+    fields: [ { name: val, width: 32, sw: r, hw: w, volatile: true } ]
+
+  - name: ptp_tx_ts
+    offset: 0x30
+    desc: captured timestamp on transmit frame start
+    feature: ptp
+    fields: [ { name: val, width: 32, sw: r, hw: w, volatile: true } ]
+
+  - name: ptp_rx_ts
+    offset: 0x34
+    desc: captured timestamp on receive frame completion
+    feature: ptp
+    fields: [ { name: val, width: 32, sw: r, hw: w, volatile: true } ]
+
+  - name: arch_id
+    offset: 0xF4
+    desc: architecture identifier
+    fields: [ { name: val, width: 32, sw: r, hw: w, volatile: true } ]
+
+  - name: cap
+    offset: 0xF8
+    desc: hardware capability mask
+    fields: [ { name: val, width: 32, sw: r, hw: w, volatile: true } ]
+
+  - name: version
+    offset: 0xFC
+    desc: IP version
+    fields: [ { name: val, width: 32, sw: r, hw: w, volatile: true } ]
+
   - name: frame
     offset: 0x1000
     desc: >-

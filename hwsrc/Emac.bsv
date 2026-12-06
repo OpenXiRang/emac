@@ -14,6 +14,7 @@ import EmacRegs::*;
 // 让软件来取。不做描述符环——那要发起口能仲裁，与 dma 的散列聚集是同一件待办。
 typedef struct {
   Bool promisc;
+  Bool ptp;
 } EmacCfg;
 
 interface EmacPins;
@@ -44,7 +45,7 @@ module mkEmac#(EmacCfg cfg)(EmacIfc#(aw, dw, bufWords))
               Add#(_j, 11, BytePos#(bufWords)),
               Add#(_k, TLog#(TAdd#(bufWords, 1)), BytePos#(bufWords)));
 
-  EmacRegsIfc#(aw, dw, bufWords) r <- mkEmacRegs;
+  EmacRegsIfc#(aw, dw, bufWords) r <- mkEmacRegs(EmacRegsCfg { ptp: cfg.ptp });
   RmiiTxIfc tx <- mkRmiiTx;
   RmiiRxIfc rx <- mkRmiiRx;
 
@@ -63,6 +64,10 @@ module mkEmac#(EmacCfg cfg)(EmacIfc#(aw, dw, bufWords))
   Reg#(Bool)      fcsBad <- mkConfigReg(False);
   Reg#(Bool)      rxOver <- mkConfigReg(False);
   Reg#(Bit#(32))  rxWord <- mkReg(0);
+  Reg#(Bit#(64))  ptpCnt <- mkReg(0);
+  Reg#(Bit#(32))  ptpTxR <- mkReg(0);
+  Reg#(Bit#(32))  ptpRxR <- mkReg(0);
+  Reg#(Bit#(2))   injPend[2] <- mkCReg(2, 0);
 
   // 接收落在缓冲区上半，发送在下半。半分点是编译期常数，不占逻辑。
   Integer half = valueOf(bufWords) / 2;
@@ -70,9 +75,19 @@ module mkEmac#(EmacCfg cfg)(EmacIfc#(aw, dw, bufWords))
   Integer txMax = min(half * 4, 1514);
   Integer rxMax = min(half * 4, 1518);
 
+  rule ptpTick (cfg.ptp);
+    ptpCnt <= ptpCnt + 1;
+  endrule
+
   // swmod 的脉冲与寄存器的新值差一拍，先记脉冲、下一拍再取长度
   rule mark;
     txPend <= r.txlen_wr;
+    if (r.irq_set_wr && r.irq_set_wr_val != 0) injPend[1] <= r.irq_set_wr_val;
+  endrule
+
+  rule injIrq (injPend[0] != 0);
+    r.ista_set(injPend[0]);
+    injPend[0] <= 0;
   endrule
 
   rule startTx (txPend && !txRun && r.ctrl_en == 1);
@@ -89,6 +104,7 @@ module mkEmac#(EmacCfg cfg)(EmacIfc#(aw, dw, bufWords))
       txLeft <= (r.txlen < 60) ? 60 : r.txlen;
       txHave <= r.txlen;
       txPos  <= 0;
+      if (cfg.ptp) ptpTxR <= ptpCnt[31:0];
     end
   endrule
 
@@ -126,7 +142,10 @@ module mkEmac#(EmacCfg cfg)(EmacIfc#(aw, dw, bufWords))
       rxPos  <= 0;
       rxDrop <= False;
       rxOver <= False;
-      if (keep) r.ista_set(2'b10);
+      if (keep) begin
+        r.ista_set(2'b10);
+        if (cfg.ptp) ptpRxR <= ptpCnt[31:0];
+      end
     end else if (rxPos < 6) begin
       // 前六个字节是目的地址。不开混杂模式就只收自己的与广播的，
       // 收完第六个字节当场决定这一帧还要不要往下写。
@@ -179,6 +198,13 @@ module mkEmac#(EmacCfg cfg)(EmacIfc#(aw, dw, bufWords))
     r.status_rxfull_in(rxFull ? 1 : 0);
     r.status_fcserr_in(fcsBad ? 1 : 0);
     r.status_txerr_in(txErr ? 1 : 0);
+    r.ptp_lo_in(cfg.ptp ? ptpCnt[31:0] : 0);
+    r.ptp_hi_in(cfg.ptp ? ptpCnt[63:32] : 0);
+    r.ptp_tx_ts_in(ptpTxR);
+    r.ptp_rx_ts_in(ptpRxR);
+    r.arch_id_in(32'h0700_0001);
+    r.cap_in({30'b0, pack(cfg.ptp), pack(cfg.promisc)});
+    r.version_in(32'h0001_0000);
   endrule
 
   // 环回：把发送侧的两根线喂回接收侧，外面那一路照旧存在、只是被忽略。

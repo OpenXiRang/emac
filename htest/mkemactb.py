@@ -27,6 +27,8 @@ label = cfg.get("label", "")
 k = cfg.get("knobs", {})
 buf = int(k.get("bufWords", 512))
 promisc = bool(k.get("promisc", False))
+ptp = bool(k.get("ptp", False))
+cap_val = (int(ptp) << 1) | int(promisc)
 
 # 站地址 12:34:56:78:9A:BC，帧头就是它，混杂关着也收得下
 MACHI = 0x1234
@@ -65,13 +67,13 @@ import Emac::*;
 typedef enum {{ Setup, Load, Go, Wait, Check, Chk1,
                TxBig, TxWait, TxChk, LoopOff,
                Runt, RuntWait, RuntChk, Big, BigWait, BigChk,
-               Good, GoodWait, GoodChk, Done }}
+               Good, GoodWait, GoodChk, PtpChk, IrqChk, IrqWait, IrqChk2, Done }}
   Phase deriving (Bits, Eq);
 
 (* synthesize *)
 module mkEmac{label}Tb(Empty);
   EmacIfc#(13, 32, {buf}) d <- mkEmac(
-      EmacCfg {{ promisc: {"True" if promisc else "False"} }});
+      EmacCfg {{ promisc: {"True" if promisc else "False"}, ptp: {"True" if ptp else "False"} }});
   // 从外面灌帧用的发送器：只加前导码与 FCS，不补齐，所以造得出 runt
   RmiiTxIfc gen <- mkRmiiTx;
 
@@ -125,9 +127,12 @@ module mkEmac{label}Tb(Empty);
       1: wr(13'h008, 32'h{MACHI:08X});   // machi
       2: wr(13'h01C, 32'h00000003);  // ie：收发都开
       3: wr(13'h000, 32'h00000005);  // ctrl：en + loop
+      4: begin let x <- rd(13'h0F4); if (x != 32'h0700_0001) begin $display("FAIL arch_id %08h", x); bad <= True; end end
+      5: begin let x <- rd(13'h0F8); if (x != 32'h{cap_val:08X}) begin $display("FAIL cap %08h", x); bad <= True; end end
+      6: begin let x <- rd(13'h0FC); if (x != 32'h0001_0000) begin $display("FAIL version %08h", x); bad <= True; end end
       default: ph <= Load;
     endcase
-    if (s < 4) s <= s + 1; else s <= 0;
+    if (s < 7) s <= s + 1; else s <= 0;
   endrule
 
   // 帧写进发送半区，也就是缓冲区的头几个字
@@ -290,7 +295,45 @@ module mkEmac{label}Tb(Empty);
       $display("FAIL a {GOOD + 4} byte frame from the wire read back as %0d bytes", x);
       bad <= True;
     end
-    ph <= Done;
+    s  <= 0;
+    ph <= {"PtpChk" if ptp else "IrqChk"};
+  endrule
+
+  rule ptpChk (ph == PtpChk);
+    case (s)
+      0: begin let x <- rd(13'h028); if (x == 0) begin $display("FAIL ptp_lo=0"); bad <= True; end end
+      1: begin let x <- rd(13'h030); if (x == 0) begin $display("FAIL ptp_tx_ts=0"); bad <= True; end end
+      2: begin let x <- rd(13'h034); if (x == 0) begin $display("FAIL ptp_rx_ts=0"); bad <= True; end end
+      default: ph <= IrqChk;
+    endcase
+    if (s < 3) s <= s + 1; else s <= 0;
+  endrule
+
+  rule irqChk (ph == IrqChk);
+    case (s)
+      0: wr(13'h01C, 0);
+      1: wr(13'h020, 3);
+      2: wr(13'h024, 3);
+      default: ph <= IrqWait;
+    endcase
+    if (s < 3) s <= s + 1; else s <= 0;
+  endrule
+
+  rule irqWait (ph == IrqWait);
+    ph <= IrqChk2;
+    s  <= 0;
+  endrule
+
+  rule irqChk2 (ph == IrqChk2);
+    case (s)
+      0: if (d.irq) begin $display("FAIL irq masked"); bad <= True; end
+      1: wr(13'h01C, 3);
+      2: if (!d.irq) begin $display("FAIL irq_set"); bad <= True; end
+      3: wr(13'h020, 3);
+      4: if (d.irq) begin $display("FAIL irq clear"); bad <= True; end
+      default: ph <= Done;
+    endcase
+    if (s < 5) s <= s + 1; else s <= 0;
   endrule
 
   rule fin (ph == Done);

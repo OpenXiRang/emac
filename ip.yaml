@@ -1,6 +1,6 @@
 name: emac
 version: 0.1.0
-spec: '0.1'
+spec: '0.3'
 kind: ip
 lang: bsv
 identity:
@@ -35,13 +35,9 @@ features:
   promisc:
     type: bool
     default: false
-    area:
-      points:
-        '64': -115.08
-        '80': 327.04
-        '96': -208.32
-        '128': 76.16
-      per: bufWords
+  ptp:
+    type: bool
+    default: false
 emit:
 - kind: bsv
   package: Emac
@@ -57,59 +53,3 @@ emit:
 deps:
   hwcore: ^0.1
   amba: ^0.1
-area:
-  base:
-    points:
-      '64': 41174.28
-      '80': 49863.52
-      '96': 57931.16
-      '128': 75662.72
-    per: bufWords
-  margin: 0.0095
-  model: points-additive
-  error:
-    bound: 0.037
-    sign: over
-    note: parameter curves stored as measured points, features added on top, 
-      then lifted by 0.0095 so that no untested combination predicts under; the 
-      worst came in 0.45 percent under before the lift
-  measured:
-  - at:
-      bufWords: 64
-      promisc: false
-    um2: 41174.28
-  - at:
-      bufWords: 80
-      promisc: false
-    um2: 49863.52
-  - at:
-      bufWords: 96
-      promisc: false
-    um2: 57931.16
-  - at:
-      bufWords: 128
-      promisc: false
-    um2: 75662.72
-  - at:
-      bufWords: 64
-      promisc: true
-    um2: 41059.2
-  - at:
-      bufWords: 80
-      promisc: true
-    um2: 50190.56
-  - at:
-      bufWords: 96
-      promisc: true
-    um2: 57722.84
-  - at:
-      bufWords: 128
-      promisc: true
-    um2: 75738.88
-  corner:
-    tool: ecc
-    pdk: ics55
-    freq_mhz: 100
-    measured: '2026-09-30'
-    toolchain: bsc 2026.01 · yosys 0.68+195 · ecc 0.1.0a11
-    gen_digest: sha256:c9e0ca98d987f459
