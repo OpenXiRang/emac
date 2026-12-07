@@ -1,44 +1,73 @@
-# emac
+<div align="center">
 
-![maturity](https://img.shields.io/badge/maturity-simulated-yellow) ![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0%20OR%20MulanPSL--2.0-blue)
+<h1>emac</h1>
 
-Ethernet MAC in Bluespec, targeting 100BASE-TX over RMII.
+<a href="https://github.com/Tape-Out/xrspec"><img alt="spec" src="https://img.shields.io/badge/spec-v0.3-2E3440?style=flat-square"></a>
+<img alt="lang" src="https://img.shields.io/badge/lang-BSV-4C6A92?style=flat-square">
+<img alt="bus" src="https://img.shields.io/badge/bus-flat-5E81AC?style=flat-square">
+<a href="LICENSE-MIT"><img alt="MIT" src="https://img.shields.io/badge/MIT-5E81AC?style=flat-square"></a>
+<a href="LICENSE-APACHE"><img alt="Apache-2.0" src="https://img.shields.io/badge/Apache--2.0-6D8CB5?style=flat-square"></a>
+<a href="LICENSE-MULAN"><img alt="MulanPSL-2.0" src="https://img.shields.io/badge/MulanPSL--2.0-8FC6D6?style=flat-square"></a>
 
-RMII carries two bits per 50 MHz reference clock, so 100 Mbit/s needs no more
-than a 50 MHz pin rate. Gigabit is out of reach here: GMII and RGMII require
-125 MHz at the PHY pins, which no amount of internal datapath width can avoid.
+<sub>A buffered 100 Mbps RMII MAC: fill a buffer, write the length, it goes.</sub>
 
-## Status
+</div>
 
-| Block | State |
-| :--: | :--: |
-| `RmiiTx` | preamble, SFD, payload, FCS, inter-frame gap; verified against a loopback testbench |
-| `RmiiRx` | preamble discard, SFD detect, byte assembly, FCS residue check |
-| CDC to system clock | planned |
-| Register interface | planned |
+<hr>
 
-`RmiiTx` synthesises to 1721.44 um2 on ICS55, about half a percent of a 100k
-instance budget.
+<h3>Configuration</h3>
 
-## Test
+<div align="center">
+<table>
+<tr><th align="center" valign="middle"><small>Knob</small></th><th align="center" valign="middle"><small>Default</small></th><th align="center" valign="middle"><small>Type / Domain</small></th><th align="center" valign="middle"><small>Description</small></th></tr>
+<tr><td align="center" valign="middle"><small><code>bufWords</code></small></td><td align="center" valign="middle"><small><code>512</code></small></td><td align="center" valign="middle"><small><code>[64, 1024]</code></small></td><td align="center" valign="middle"><small>Parameter bufWords</small></td></tr>
+<tr><td align="center" valign="middle"><small><code>promisc</code></small></td><td align="center" valign="middle"><small><code>False</code></small></td><td align="center" valign="middle"><small><code>bool</code></small></td><td align="center" valign="middle"><small>Feature toggle promisc</small></td></tr>
+<tr><td align="center" valign="middle"><small><code>ptp</code></small></td><td align="center" valign="middle"><small><code>False</code></small></td><td align="center" valign="middle"><small><code>bool</code></small></td><td align="center" valign="middle"><small>Feature toggle ptp</small></td></tr>
+</table>
+</div>
 
-```sh
-make sim      # Bluesim regression
-make verilog  # generate Verilog
-make synth    # area against the ICS55 library
+<details>
+<summary><sub>Register Map</sub></summary>
+
+<br />
+
+<div align="center">
+<table>
+<tr><th align="center" valign="middle"><small>Offset</small></th><th align="center" valign="middle"><small>Register</small></th><th align="center" valign="middle"><small>Description</small></th></tr>
+<tr><td align="center" valign="middle"><small><code>0x000</code></small></td><td align="center" valign="middle"><small><code>ctrl</code></small></td><td align="center" valign="middle"><small>control</small></td></tr>
+<tr><td align="center" valign="middle"><small><code>0x004</code></small></td><td align="center" valign="middle"><small><code>maclo</code></small></td><td align="center" valign="middle"><small>station address, low 32 bits</small></td></tr>
+<tr><td align="center" valign="middle"><small><code>0x008</code></small></td><td align="center" valign="middle"><small><code>machi</code></small></td><td align="center" valign="middle"><small>station address, high 16 bits</small></td></tr>
+<tr><td align="center" valign="middle"><small><code>0x010</code></small></td><td align="center" valign="middle"><small><code>txlen</code></small></td><td align="center" valign="middle"><small>writing a length hands the transmit buffer to the MAC; a length past the transmit half or 1514 bytes sends nothing and raises status.txerr</small></td></tr>
+<tr><td align="center" valign="middle"><small><code>0x014</code></small></td><td align="center" valign="middle"><small><code>rxlen</code></small></td><td align="center" valign="middle"><small>bytes in the receive buffer, the four FCS bytes included; reading arms the next frame</small></td></tr>
+<tr><td align="center" valign="middle"><small><code>0x018</code></small></td><td align="center" valign="middle"><small><code>status</code></small></td><td align="center" valign="middle"><small>status, all from hardware</small></td></tr>
+<tr><td align="center" valign="middle"><small><code>0x01C</code></small></td><td align="center" valign="middle"><small><code>ie</code></small></td><td align="center" valign="middle"><small>interrupt enable</small></td></tr>
+<tr><td align="center" valign="middle"><small><code>0x020</code></small></td><td align="center" valign="middle"><small><code>ista</code></small></td><td align="center" valign="middle"><small>interrupt status, write one to clear</small></td></tr>
+<tr><td align="center" valign="middle"><small><code>0x024</code></small></td><td align="center" valign="middle"><small><code>irq_set</code></small></td><td align="center" valign="middle"><small>write bitmask to inject software interrupt</small></td></tr>
+<tr><td align="center" valign="middle"><small><code>0x028</code></small></td><td align="center" valign="middle"><small><code>ptp_lo</code></small></td><td align="center" valign="middle"><small>IEEE 1588 free-running counter low 32 bits</small></td></tr>
+<tr><td align="center" valign="middle"><small><code>0x02C</code></small></td><td align="center" valign="middle"><small><code>ptp_hi</code></small></td><td align="center" valign="middle"><small>IEEE 1588 free-running counter high 32 bits</small></td></tr>
+<tr><td align="center" valign="middle"><small><code>0x030</code></small></td><td align="center" valign="middle"><small><code>ptp_tx_ts</code></small></td><td align="center" valign="middle"><small>captured timestamp on transmit frame start</small></td></tr>
+<tr><td align="center" valign="middle"><small><code>0x034</code></small></td><td align="center" valign="middle"><small><code>ptp_rx_ts</code></small></td><td align="center" valign="middle"><small>captured timestamp on receive frame completion</small></td></tr>
+<tr><td align="center" valign="middle"><small><code>0x0F4</code></small></td><td align="center" valign="middle"><small><code>arch_id</code></small></td><td align="center" valign="middle"><small>architecture identifier</small></td></tr>
+<tr><td align="center" valign="middle"><small><code>0x0F8</code></small></td><td align="center" valign="middle"><small><code>cap</code></small></td><td align="center" valign="middle"><small>hardware capability mask</small></td></tr>
+<tr><td align="center" valign="middle"><small><code>0x0FC</code></small></td><td align="center" valign="middle"><small><code>version</code></small></td><td align="center" valign="middle"><small>IP version</small></td></tr>
+<tr><td align="center" valign="middle"><small><code>0x1000</code></small></td><td align="center" valign="middle"><small><code>frame</code></small></td><td align="center" valign="middle"><small>frame register</small></td></tr>
+</table>
+</div>
+
+</details>
+
+<hr>
+
+<h3>Usage</h3>
+
+```console
+$ ran lint emac
+$ ran test emac
+$ ran export emac -f rdl
 ```
 
-The transmit testbench loops the RMII wires back, reassembles bytes, and checks
-the frame check sequence against a locally computed CRC.
+<hr>
 
-## License
+<h3>License</h3>
 
-任选其一：
-
-- [MIT](LICENSE-MIT)
-- [Apache 2.0](LICENSE-APACHE)
-- [木兰宽松许可证 第2版](LICENSE-MULAN)
-
-`SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0`
-
-除非另行说明，你提交的贡献按上述三者同时授权，不附加其他条件。
+Licensed under [MIT](LICENSE-MIT), [Apache-2.0](LICENSE-APACHE), or [MulanPSL-2.0](LICENSE-MULAN).
