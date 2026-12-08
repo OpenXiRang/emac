@@ -28,7 +28,8 @@ k = cfg.get("knobs", {})
 buf = int(k.get("bufWords", 512))
 promisc = bool(k.get("promisc", False))
 ptp = bool(k.get("ptp", False))
-cap_val = (int(ptp) << 1) | int(promisc)
+bd_dma = bool(k.get("bdDma", False))
+cap_val = ((1 if bd_dma else 0) << 2) | ((1 if ptp else 0) << 1) | (1 if promisc else 0)
 
 # 站地址 12:34:56:78:9A:BC，帧头就是它，混杂关着也收得下
 MACHI = 0x1234
@@ -54,9 +55,30 @@ TXWAIT = (TXBIG + 12) * 4 + 400
 RUNTWAIT = (RUNT + 12) * 4 + 400
 BIGWAIT = (RXBIG + 12) * 4 + 400
 
+dma_hex = out / f"emac_{label}_dma.hex"
+mem_img = [0] * 256
+mem_img[0] = 0x0000_0100
+mem_img[1] = 0x8000_0000 | NBYTES
+mem_img[2] = 0x0000_0140
+mem_img[3] = 0x8000_0000 | NBYTES
+mem_img[16] = 0x0000_0200
+mem_img[17] = 0x8000_0000
+mem_img[18] = 0x0000_0280
+mem_img[19] = 0x8000_0000
+for idx, w in enumerate(WORDS):
+    mem_img[(0x100 >> 2) + idx] = w
+tx1_words = list(WORDS)
+if len(tx1_words) > 2:
+    tx1_words[2] = 0xCAFE_0001
+for idx, w in enumerate(tx1_words):
+    mem_img[(0x140 >> 2) + idx] = w
+mem_img[(0x200 >> 2) + len(WORDS)] = POISON
+dma_hex.write_text("\n".join(f"{w:08X}" for w in mem_img) + "\n", encoding="utf-8")
+
 txt = f'''package Emac{label}Tb;
 
 import GetPut::*;
+import RegFile::*;
 import RegIf::*;
 import RmiiTx::*;
 import RmiiRx::*;
@@ -67,15 +89,29 @@ import Emac::*;
 typedef enum {{ Setup, Load, Go, Wait, Check, Chk1,
                TxBig, TxWait, TxChk, LoopOff,
                Runt, RuntWait, RuntChk, Big, BigWait, BigChk,
-               Good, GoodWait, GoodChk, PtpChk, IrqChk, IrqWait, IrqChk2, Done }}
+               Good, GoodWait, GoodChk, PtpChk, IrqChk, IrqWait, IrqChk2,
+               DmaCfg, DmaWait, DmaChk, Done }}
   Phase deriving (Bits, Eq);
 
 (* synthesize *)
 module mkEmac{label}Tb(Empty);
-  EmacIfc#(13, 32, {buf}) d <- mkEmac(
-      EmacCfg {{ promisc: {"True" if promisc else "False"}, ptp: {"True" if ptp else "False"} }});
+  EmacIfc#(13, 32, {buf}) d <- mkEmac(EmacCfg {{
+      promisc: {"True" if promisc else "False"},
+      ptp: {"True" if ptp else "False"},
+      bdDma: {"True" if bd_dma else "False"} }});
+  RegFile#(Bit#(8), Bit#(32)) dmaMem <- mkRegFileLoad("{dma_hex}", 0, 255);
   // 从外面灌帧用的发送器：只加前导码与 FCS，不补齐，所以造得出 runt
   RmiiTxIfc gen <- mkRmiiTx;
+
+  rule serveDma;
+    let req = d.dma.req;
+    Bit#(8) idx = truncate(req.addr >> 2);
+    Bit#(32) old = dmaMem.sub(idx);
+    if (d.dma.valid && req.write)
+      dmaMem.upd(idx, applyStrb(old, req.wdata, req.wstrb));
+    d.dma.ready(d.dma.valid);
+    d.dma.resp(d.dma.valid, RegRsp {{ rdata: old, err: False }});
+  endrule
 
   Reg#(Phase)    ph  <- mkReg(Setup);
   Reg#(Bit#(8))  s   <- mkReg(0);
@@ -331,9 +367,67 @@ module mkEmac{label}Tb(Empty);
       2: if (!d.irq) begin $display("FAIL irq_set"); bad <= True; end
       3: wr(13'h020, 3);
       4: if (d.irq) begin $display("FAIL irq clear"); bad <= True; end
-      default: ph <= Done;
+      default: ph <= {"DmaCfg" if bd_dma else "Done"};
     endcase
     if (s < 5) s <= s + 1; else s <= 0;
+  endrule
+
+  // ---- BD-DMA ring autonomous 2-frame loopback verification ----
+  rule dmaCfg (ph == DmaCfg);
+    case (s)
+      0: wr(13'h000, 32'h0000_0005); // ctrl: en + loop
+      1: wr(13'h03C, 32'h0000_0000); // tx_ring_base
+      2: wr(13'h040, 32'h0000_0003); // tx_ring_mask = 3 (4 entries)
+      3: wr(13'h048, 32'h0000_0040); // rx_ring_base
+      4: wr(13'h04C, 32'h0000_0003); // rx_ring_mask = 3 (4 entries)
+      5: wr(13'h038, 32'h0000_000F); // dma_ctrl: tx_en + rx_en + tx_kick + rx_kick
+      default: ph <= DmaWait;
+    endcase
+    if (s < 6) s <= s + 1; else s <= 0;
+  endrule
+
+  rule dmaWait (ph == DmaWait);
+    let x <- rd(13'h054); // dma_stat
+    if (x[2] == 1) begin
+      $display("FAIL emac BD-DMA raised err: %08h", x);
+      bad <= True;
+      ph <= Done;
+    end else if (x[0] == 0 && x[1] == 0 && x[15:8] == 8'd2 && x[23:16] == 8'd2) begin
+      ph <= DmaChk;
+      s <= 0;
+    end
+  endrule
+
+  rule dmaChk (ph == DmaChk);
+    Bit#(8) chkIdx = case (s)
+                       2: 8'd1;
+                       3: 8'd3;
+                       4: 8'd17;
+                       5: 8'd19;
+                       6: 8'h80;
+                       7: 8'hA0 + 2;
+                       default: 8'h80 + {len(WORDS)};
+                     endcase;
+    Bit#(32) mword = dmaMem.sub(chkIdx);
+    case (s)
+      0: begin
+        let th <- rd(13'h044);
+        if (th != 32'd2) begin $display("FAIL tx_ring_head=%0d want 2", th); bad <= True; end
+      end
+      1: begin
+        let rh <- rd(13'h050);
+        if (rh != 32'd2) begin $display("FAIL rx_ring_head=%0d want 2", rh); bad <= True; end
+      end
+      2: if (mword[31] != 0 || mword[10:0] != {NBYTES}) begin $display("FAIL TX_BD[0] %08h", mword); bad <= True; end
+      3: if (mword[31] != 0 || mword[10:0] != {NBYTES}) begin $display("FAIL TX_BD[1] %08h", mword); bad <= True; end
+      4: if (mword[31] != 0 || mword[10:0] < 60) begin $display("FAIL RX_BD[0] %08h", mword); bad <= True; end
+      5: if (mword[31] != 0 || mword[10:0] < 60) begin $display("FAIL RX_BD[1] %08h", mword); bad <= True; end
+      6: if (mword != 32'h{WORDS[0]:08X}) begin $display("FAIL RX0 word0 %08h want {WORDS[0]:08X}", mword); bad <= True; end
+      7: if (mword != 32'hCAFE_0001) begin $display("FAIL RX1 word2 %08h want CAFE0001", mword); bad <= True; end
+      8: if (mword != 0) begin $display("FAIL RX0 padding %08h want 0", mword); bad <= True; end
+      default: ph <= Done;
+    endcase
+    if (s < 9) s <= s + 1; else s <= 0;
   endrule
 
   rule fin (ph == Done);

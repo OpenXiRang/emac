@@ -38,6 +38,15 @@ features:
   ptp:
     type: bool
     default: false
+  bdDma:
+    type: bool
+    default: false
+test:
+  extra:
+  - bufWords: 512
+    promisc: true
+    ptp: true
+    bdDma: true
 emit:
 - kind: bsv
   package: Emac
@@ -48,6 +57,13 @@ emit:
   pins:
   - name: pins
     type: EmacPins
+  - name: dma
+    type: RegManager
+    targs:
+    - 32
+    - 32
+    when:
+      bdDma: true
 - kind: verilog-flat
   bus: apb4
 deps:

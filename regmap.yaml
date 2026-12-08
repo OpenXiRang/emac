@@ -86,6 +86,63 @@ regs:
     feature: ptp
     fields: [ { name: val, width: 32, sw: r, hw: w, volatile: true } ]
 
+  - name: dma_ctrl
+    offset: 0x38
+    desc: buffer-descriptor DMA control
+    feature: bdDma
+    fields:
+      - { name: tx_en,   bits: "0:0", sw: rw, hw: r, reset: 0 }
+      - { name: rx_en,   bits: "1:1", sw: rw, hw: r, reset: 0 }
+      - { name: tx_kick, bits: "2:2", sw: w,  hw: na, swmod: true, wrdata: true, reset: 0 }
+      - { name: rx_kick, bits: "3:3", sw: w,  hw: na, swmod: true, wrdata: true, reset: 0 }
+
+  - name: tx_ring_base
+    offset: 0x3C
+    desc: TX descriptor ring physical base address (word-aligned)
+    feature: bdDma
+    fields: [ { name: val, width: 32, sw: rw, hw: r, reset: 0 } ]
+
+  - name: tx_ring_mask
+    offset: 0x40
+    desc: TX descriptor ring wrap mask (entries - 1, reset 3 = 4 entries)
+    feature: bdDma
+    fields: [ { name: val, width: 6, sw: rw, hw: r, reset: 3 } ]
+
+  - name: tx_ring_head
+    offset: 0x44
+    desc: current TX descriptor index
+    feature: bdDma
+    fields: [ { name: val, width: 6, sw: r, hw: w, volatile: true } ]
+
+  - name: rx_ring_base
+    offset: 0x48
+    desc: RX descriptor ring physical base address (word-aligned)
+    feature: bdDma
+    fields: [ { name: val, width: 32, sw: rw, hw: r, reset: 0 } ]
+
+  - name: rx_ring_mask
+    offset: 0x4C
+    desc: RX descriptor ring wrap mask (entries - 1, reset 3 = 4 entries)
+    feature: bdDma
+    fields: [ { name: val, width: 6, sw: rw, hw: r, reset: 3 } ]
+
+  - name: rx_ring_head
+    offset: 0x50
+    desc: current RX descriptor index
+    feature: bdDma
+    fields: [ { name: val, width: 6, sw: r, hw: w, volatile: true } ]
+
+  - name: dma_stat
+    offset: 0x54
+    desc: BD-DMA status and completed frame counters
+    feature: bdDma
+    fields:
+      - { name: tx_busy,     bits: "0:0",   sw: r, hw: w, volatile: true }
+      - { name: rx_busy,     bits: "1:1",   sw: r, hw: w, volatile: true }
+      - { name: err,         bits: "2:2",   sw: r, hw: w, volatile: true }
+      - { name: tx_done_cnt, bits: "15:8",  sw: r, hw: w, volatile: true }
+      - { name: rx_done_cnt, bits: "23:16", sw: r, hw: w, volatile: true }
+
   - name: arch_id
     offset: 0xF4
     desc: architecture identifier
