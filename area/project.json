@@ -5,8 +5,8 @@
   "design_name": "emac",
   "description": "",
   "root_path": "/tmp/syn",
-  "created_at": "2026-12-06T22:46:23.370786+00:00",
-  "updated_at": "2026-12-06T22:46:23.370786+00:00",
+  "created_at": "2026-12-08T13:45:28.414076+00:00",
+  "updated_at": "2026-12-08T13:45:28.414076+00:00",
   "base_design": {
     "pdk": "ics55",
     "pdk_root": "/home/runner/.local/share/ecc/pdks/icsprout55/v1.10.102",
@@ -44,8 +44,8 @@
       "start_step": "Synth",
       "end_step": "Synth",
       "status": "success",
-      "created_at": "2026-12-06T22:46:23.370786+00:00",
-      "updated_at": "2026-12-06T22:59:41.832815+00:00",
+      "created_at": "2026-12-08T13:45:28.414076+00:00",
+      "updated_at": "2026-12-08T14:09:41.335277+00:00",
       "parameter_patch": {},
       "metrics_summary": {},
       "step_metrics": {}
